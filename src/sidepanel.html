@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+    <meta charset="utf-8">
     <title>Transcript Sidebar</title>
     <style>
         body {
@@ -17,9 +18,31 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 15px;
+            gap: 6px;
         }
         h3 {
             margin: 0;
+            flex: 1;
+        }
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        #clear-notes-button {
+            background: none;
+            border: none;
+            color: #cc0000;
+            cursor: pointer;
+            font-size: 17px;
+            line-height: 1;
+            padding: 2px 4px;
+            border-radius: 4px;
+        }
+        #clear-notes-button:hover { background: #fff0f0; color: #ff0000; }
+        .copy-wrapper {
+            position: relative;
+            display: flex;
         }
         #copy-button {
             padding: 5px 10px;
@@ -27,24 +50,57 @@
             background-color: #065fd4;
             color: white;
             border: none;
-            border-radius: 4px;
+            border-radius: 4px 0 0 4px;
             font-size: 12px;
+            white-space: nowrap;
         }
-        #copy-button:hover {
-            background-color: #0550b3;
+        #copy-button:hover { background-color: #0550b3; }
+        #copy-button:disabled { background-color: #ccc; cursor: default; }
+        #copy-toggle {
+            padding: 5px 7px;
+            background-color: #065fd4;
+            color: white;
+            border: none;
+            border-left: 1px solid rgba(255,255,255,0.3);
+            border-radius: 0 4px 4px 0;
+            cursor: pointer;
+            font-size: 10px;
+            line-height: 1;
         }
-        #copy-button:disabled {
-            background-color: #ccc;
-            cursor: default;
+        #copy-toggle:hover { background-color: #0550b3; }
+        #copy-toggle:disabled { background-color: #ccc; cursor: default; }
+        #copy-menu {
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 0;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            z-index: 100;
+            min-width: 150px;
+            overflow: hidden;
         }
+        .copy-option {
+            display: block;
+            width: 100%;
+            padding: 8px 12px;
+            text-align: left;
+            border: none;
+            background: none;
+            cursor: pointer;
+            font-size: 13px;
+            font-family: inherit;
+        }
+        .copy-option:hover { background: #f0f4ff; }
         #transcript-container {
             flex-grow: 1;
             overflow-y: auto;
         }
         .segment {
-            margin-bottom: 10px;
+            margin-bottom: 8px;
             border-bottom: 1px solid #eee;
-            padding-bottom: 5px;
+            padding-bottom: 6px;
         }
         .timestamp {
             font-weight: bold;
@@ -57,9 +113,50 @@
             font-size: inherit;
             margin-right: 5px;
         }
-        .timestamp:hover {
-            text-decoration: underline;
+        .timestamp:hover { text-decoration: underline; }
+        .segment-text {
+            border-radius: 2px;
+            padding: 0 2px;
+            user-select: text;
         }
+        .segment-text:hover { background: #f0f4ff; }
+        .inline-highlight {
+            background: #fff176;
+            border-radius: 2px;
+            padding: 0 1px;
+            cursor: pointer;
+        }
+        .inline-highlight:hover {
+            background: #fbc02d;
+            text-decoration: line-through;
+        }
+        .note-wrapper {
+            margin-top: 3px;
+            margin-left: 4px;
+        }
+        .note-display {
+            font-size: 12px;
+            color: #555;
+            font-style: italic;
+            background: #fffbe6;
+            border-left: 3px solid #f0c040;
+            padding: 3px 7px;
+            border-radius: 0 3px 3px 0;
+            white-space: pre-wrap;
+        }
+        .note-input {
+            width: 100%;
+            font-size: 12px;
+            font-family: inherit;
+            border: 1px solid #aac4f0;
+            border-radius: 4px;
+            padding: 5px;
+            resize: vertical;
+            min-height: 44px;
+            box-sizing: border-box;
+            outline: none;
+        }
+        .note-input:focus { border-color: #065fd4; }
         .error-tooltip {
             background-color: #fff3f3;
             border: 1px solid #ffcccc;
@@ -70,17 +167,30 @@
             text-align: center;
             font-size: 14px;
             line-height: 1.4;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
         }
     </style>
 </head>
 <body>
     <div class="header">
         <h3>YouTube Transcript</h3>
-        <button id="copy-button" disabled>Copy Markdown</button>
+        <div class="header-actions">
+            <button id="clear-notes-button" title="Clear all notes and highlights">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+                </svg>
+            </button>
+            <div class="copy-wrapper">
+                <button id="copy-button" disabled>Copy All</button>
+                <button id="copy-toggle" disabled aria-label="Copy options">▾</button>
+                <div id="copy-menu" hidden>
+                    <button class="copy-option" data-mode="all">Copy All</button>
+                    <button class="copy-option" data-mode="commented">Commented Only</button>
+                </div>
+            </div>
+        </div>
     </div>
     <div id="transcript-container">
-        <div class="error-tooltip">Open transcript to start. Please open the transcript on YouTube first.</div>
+        <div class="error-tooltip">Open a YouTube video to begin.</div>
     </div>
     <script src="../dist/sidepanel.js"></script>
 </body>

@@ -5,7 +5,8 @@
   "description": "Extracts YouTube transcripts to a sidebar.",
   "permissions": [
     "sidePanel",
-    "tabs"
+    "tabs",
+    "storage"
   ],
   "host_permissions": [
     "*://*.youtube.com/*"

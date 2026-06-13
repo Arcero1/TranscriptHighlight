@@ -20,10 +20,13 @@ function isContextValid() {
     return !!chrome.runtime && !!chrome.runtime.id;
 }
 
+const LOG = (msg: string) => console.log(`[TranscriptHL] ${msg}`);
+
 let lastDataJson = "";
 let lastStatus = "";
 let sidePanelActive = false;
 let autoOpenAttempted = false;
+let autoOpenTimer: number | null = null;
 let lastVideoId = "";
 
 function resetForNewVideo() {
@@ -33,18 +36,39 @@ function resetForNewVideo() {
         autoOpenAttempted = false;
         lastDataJson = "";
         lastStatus = "";
+        if (autoOpenTimer !== null) { clearTimeout(autoOpenTimer); autoOpenTimer = null; }
+        LOG(`New video detected: ${vid}`);
     }
 }
 
-function tryAutoOpenTranscript(): boolean {
-    if (autoOpenAttempted) return false;
-    const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Show transcript"]');
+// Try to click "Show transcript" button, retrying up to maxRetries times
+function scheduleAutoOpen(retries: number = 0): void {
+    if (autoOpenAttempted || !isContextValid()) return;
+
+    const btn =
+        document.querySelector<HTMLButtonElement>('button[aria-label="Show transcript"]') ||
+        document.querySelector<HTMLButtonElement>('ytd-video-description-transcript-section-renderer button');
+
     if (btn) {
+        LOG(`Auto-clicking transcript button (attempt ${retries + 1})`);
         autoOpenAttempted = true;
         btn.click();
-        return true;
+        return;
     }
-    return false;
+
+    if (retries < 10) {
+        LOG(`Transcript button not found, retrying (${retries + 1}/10)…`);
+        autoOpenTimer = window.setTimeout(() => scheduleAutoOpen(retries + 1), 400);
+    } else {
+        LOG("Transcript button never found — sending error");
+        try {
+            chrome.runtime.sendMessage({
+                type: "TRANSCRIPT_ERROR",
+                message: "No transcript found. Try opening the transcript manually on YouTube."
+            });
+            lastStatus = "ERROR";
+        } catch (e) { /* context invalidated */ }
+    }
 }
 
 function extractTranscript() {
@@ -57,34 +81,38 @@ function extractTranscript() {
 
     let data: { timestamp: string, text: string, url: string, seconds: number }[] = [];
 
-    for (const el of Array.from(document.querySelectorAll('*'))) {
-        if (el.tagName.toLowerCase().includes('transcript')) {
-            const children = Array.from(el.children).filter(c => c.textContent?.trim());
-            if (children.length >= 2) {
-                const timeChild = children.find(c => isTimeFormatted(c.textContent?.trim() || ""));
-                if (timeChild) {
-                    const timestamp = timeChild.textContent!.trim();
-                    const textChild = children.find(c =>
-                        c !== timeChild &&
-                        c.textContent?.trim() &&
-                        !isWordedTimestamp(c.textContent?.trim() || "")
-                    );
-                    if (textChild) {
-                        const text = textChild.textContent!.trim();
-                        const seconds = timestampToSeconds(timestamp);
-                        const url = videoId ? `https://youtube.com/watch?v=${videoId}&t=${seconds}s` : "#";
-                        data.push({ timestamp, text, url, seconds });
-                    }
-                }
-            }
-        }
+    // Old YouTube UI
+    for (const el of Array.from(document.querySelectorAll('ytd-transcript-segment-renderer'))) {
+        const timestampEl = el.querySelector('.segment-timestamp');
+        const textEl = el.querySelector('.segment-text');
+        if (!timestampEl || !textEl) continue;
+        const timestamp = timestampEl.textContent?.trim() || "";
+        const text = textEl.textContent?.trim() || "";
+        if (!isTimeFormatted(timestamp) || !text) continue;
+        const seconds = timestampToSeconds(timestamp);
+        const url = videoId ? `https://youtube.com/watch?v=${videoId}&t=${seconds}s` : "#";
+        data.push({ timestamp, text, url, seconds });
     }
 
+    // New YouTube UI (transcript-segment-view-model)
+    for (const el of Array.from(document.querySelectorAll('transcript-segment-view-model'))) {
+        const timestampEl = el.querySelector('.ytwTranscriptSegmentViewModelTimestamp');
+        const textEl = el.querySelector('.ytAttributedStringHost');
+        if (!timestampEl || !textEl) continue;
+        const timestamp = timestampEl.textContent?.trim() || "";
+        const text = textEl.textContent?.trim() || "";
+        if (!isTimeFormatted(timestamp) || !text) continue;
+        const seconds = timestampToSeconds(timestamp);
+        const url = videoId ? `https://youtube.com/watch?v=${videoId}&t=${seconds}s` : "#";
+        data.push({ timestamp, text, url, seconds });
+    }
+
+    LOG(`extractTranscript: ${data.length} segments found`);
+
     if (data.length === 0) {
-        // If the side panel is active and we haven't tried yet, auto-click "Show transcript"
-        if (sidePanelActive && tryAutoOpenTranscript()) {
-            // Clicked — wait for MutationObserver to fire when transcript loads
-            return;
+        if (sidePanelActive && !autoOpenAttempted) {
+            scheduleAutoOpen();
+            return; // suppress error while the retry loop runs
         }
         if (lastStatus !== "ERROR") {
             try {
@@ -111,9 +139,10 @@ function extractTranscript() {
 
     try {
         chrome.runtime.sendMessage({ type: "TRANSCRIPT_DATA", data });
+        LOG("Sent TRANSCRIPT_DATA");
     } catch (e) {
         if (e instanceof Error && e.message.includes("Extension context invalidated")) {
-            console.log("Extension context invalidated, stopping observer.");
+            LOG("Context invalidated — stopping observer");
             observer.disconnect();
         }
     }
@@ -121,15 +150,18 @@ function extractTranscript() {
 
 chrome.runtime.onMessage.addListener((message) => {
     if (message.type === "GET_TRANSCRIPT") {
+        LOG("Received GET_TRANSCRIPT");
         sidePanelActive = true;
-        // Reset dedup so the side panel always gets a fresh send on explicit request
         lastDataJson = "";
         lastStatus = "";
         extractTranscript();
     }
     if (message.type === "SEEK_VIDEO") {
         const video = document.querySelector('video');
-        if (video) video.currentTime = message.seconds;
+        if (video) {
+            video.currentTime = message.seconds;
+            LOG(`Seeked to ${message.seconds}s`);
+        }
     }
 });
 
