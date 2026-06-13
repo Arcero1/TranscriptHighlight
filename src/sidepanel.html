@@ -6,6 +6,40 @@
         body {
             font-family: sans-serif;
             padding: 10px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            margin: 0;
+            box-sizing: border-box;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        h3 {
+            margin: 0;
+        }
+        #copy-button {
+            padding: 5px 10px;
+            cursor: pointer;
+            background-color: #065fd4;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        #copy-button:hover {
+            background-color: #0550b3;
+        }
+        #copy-button:disabled {
+            background-color: #ccc;
+            cursor: default;
+        }
+        #transcript-container {
+            flex-grow: 1;
+            overflow-y: auto;
         }
         .segment {
             margin-bottom: 10px;
@@ -24,9 +58,12 @@
     </style>
 </head>
 <body>
-    <h3>YouTube Transcript</h3>
+    <div class="header">
+        <h3>YouTube Transcript</h3>
+        <button id="copy-button" disabled>Copy Markdown</button>
+    </div>
     <div id="transcript-container">
-        Waiting for transcript...
+        Open transcript to start
     </div>
     <script src="../dist/sidepanel.js"></script>
 </body>

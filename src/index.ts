@@ -8,38 +8,71 @@ function timestampToSeconds(timestamp: string): number {
     return seconds;
 }
 
+function isContextValid() {
+    return !!chrome.runtime && !!chrome.runtime.id;
+}
+
+let lastDataJson = "";
+
 function extractTranscript() {
+    if (!isContextValid()) return;
+
     const urlParams = new URLSearchParams(window.location.search);
     const videoId = urlParams.get('v');
-    if (!videoId) return;
-
-    let segmentsContainer = document.querySelectorAll("#segments-container > ytd-transcript-segment-renderer");
-    if (segmentsContainer.length === 0) {
-        return;
-    }
-
+    
     let data = [];
 
-    for (let segment of segmentsContainer) {
-        let timestamp = segment.querySelector(".segment-timestamp")?.textContent?.trim();
-        let text = segment.querySelector(".segment-text")?.textContent?.trim();
+    if (videoId) {
+        // Broadened selector to be more resilient
+        let segmentsContainer = document.querySelectorAll("ytd-transcript-segment-renderer");
+        for (let segment of segmentsContainer) {
+            let timestamp = segment.querySelector(".segment-timestamp")?.textContent?.trim();
+            let text = segment.querySelector(".segment-text")?.textContent?.trim();
 
-        if (timestamp && text) {
-            const seconds = timestampToSeconds(timestamp);
-            const url = `https://youtube.com/watch?v=${videoId}&t=${seconds}s`;
-            data.push({ timestamp, text, url });
+            if (timestamp && text) {
+                const seconds = timestampToSeconds(timestamp);
+                const url = `https://youtube.com/watch?v=${videoId}&t=${seconds}s`;
+                data.push({ timestamp, text, url });
+            }
         }
     }
 
-    chrome.runtime.sendMessage({ type: "TRANSCRIPT_DATA", data });
+    // Only send if data has actually changed
+    const currentDataJson = JSON.stringify(data);
+    if (currentDataJson === lastDataJson) return;
+    lastDataJson = currentDataJson;
+
+    try {
+        chrome.runtime.sendMessage({ type: "TRANSCRIPT_DATA", data });
+    } catch (e) {
+        if (e instanceof Error && e.message.includes("Extension context invalidated")) {
+            console.log("Extension context invalidated, stopping observer.");
+            observer.disconnect();
+        }
+    }
 }
+
+// Listen for requests from the side panel
+chrome.runtime.onMessage.addListener((message) => {
+    if (message.type === "GET_TRANSCRIPT") {
+        extractTranscript();
+    }
+});
 
 // Run initially and then observe for changes or wait for transcript to load
 extractTranscript();
 
-// Simple observer to detect when transcript might have loaded or changed
+// Simple observer with debounce to detect when transcript might have loaded or changed
+let debounceTimeout: number | null = null;
 const observer = new MutationObserver(() => {
-    extractTranscript();
+    if (isContextValid()) {
+        if (debounceTimeout) clearTimeout(debounceTimeout);
+        debounceTimeout = window.setTimeout(() => {
+            extractTranscript();
+        }, 300);
+    } else {
+        observer.disconnect();
+    }
 });
 
 observer.observe(document.body, { childList: true, subtree: true });

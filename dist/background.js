@@ -10,7 +10,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     if (url.origin.includes("youtube.com")) {
         await chrome.sidePanel.setOptions({
             tabId,
-            path: 'src/sidepanel.html',
+            path: `src/sidepanel.html?tabId=${tabId}`,
             enabled: true
         });
     }
