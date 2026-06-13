@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Transcript Highlight",
+  "version": "1.0.0",
+  "description": "Extracts YouTube transcripts to a sidebar.",
+  "permissions": [
+    "sidePanel",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.youtube.com/*"
+  ],
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "dist/index.js"
+      ]
+    }
+  ],
+  "action": {
+    "default_title": "Click to open transcript sidebar"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel.html"
+  }
+}
