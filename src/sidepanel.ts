@@ -2,63 +2,70 @@ interface TranscriptSegment {
     timestamp: string;
     text: string;
     url: string;
+    seconds: number;
 }
 
 let currentTranscriptData: TranscriptSegment[] = [];
 
-// Get tabId from URL
 const urlParams = new URLSearchParams(window.location.search);
 const targetTabId = parseInt(urlParams.get('tabId') || '0');
 
-// Request initial data from the content script in the specific tab
 if (targetTabId) {
     chrome.tabs.sendMessage(targetTabId, { type: "GET_TRANSCRIPT" }).catch(err => {
-        // Content script might not be ready yet, that's okay, 
-        // it will also send data when it loads and detects mutations
         console.log("Could not send GET_TRANSCRIPT to tab:", targetTabId, err);
     });
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    // Only process messages from our own tab
-    if (targetTabId && sender.tab?.id !== targetTabId) {
+chrome.runtime.onMessage.addListener((message, sender) => {
+    if (targetTabId && sender.tab?.id !== targetTabId) return;
+
+    const container = document.getElementById("transcript-container");
+    const copyButton = document.getElementById("copy-button") as HTMLButtonElement;
+
+    if (message.type === "TRANSCRIPT_ERROR") {
+        if (container) {
+            container.innerHTML = `<div class="error-tooltip">${message.message}</div>`;
+            currentTranscriptData = [];
+            if (copyButton) copyButton.disabled = true;
+        }
         return;
     }
 
     if (message.type === "TRANSCRIPT_DATA") {
-        const container = document.getElementById("transcript-container");
-        const copyButton = document.getElementById("copy-button") as HTMLButtonElement;
-        
-        if (container) {
-            if (message.data.length === 0) {
-                container.textContent = "Open transcript to start";
-                currentTranscriptData = [];
-                if (copyButton) copyButton.disabled = true;
-                return;
-            }
-            
-            currentTranscriptData = message.data;
-            if (copyButton) copyButton.disabled = false;
+        if (!container) return;
 
-            container.innerHTML = "";
-            message.data.forEach((segment: TranscriptSegment) => {
-                const div = document.createElement("div");
-                div.className = "segment";
-                
-                const timeLink = document.createElement("a");
-                timeLink.className = "timestamp";
-                timeLink.href = segment.url;
-                timeLink.target = "_blank";
-                timeLink.textContent = `[${segment.timestamp}]`;
-                
-                const textSpan = document.createElement("span");
-                textSpan.textContent = segment.text;
-                
-                div.appendChild(timeLink);
-                div.appendChild(textSpan);
-                container.appendChild(div);
-            });
+        if (message.data.length === 0) {
+            container.innerHTML = `<div class="error-tooltip">Open transcript to start. Please open the transcript on YouTube first.</div>`;
+            currentTranscriptData = [];
+            if (copyButton) copyButton.disabled = true;
+            return;
         }
+
+        currentTranscriptData = message.data;
+        if (copyButton) copyButton.disabled = false;
+
+        container.innerHTML = "";
+        message.data.forEach((segment: TranscriptSegment) => {
+            const div = document.createElement("div");
+            div.className = "segment";
+
+            const timeBtn = document.createElement("button");
+            timeBtn.className = "timestamp";
+            timeBtn.textContent = `[${segment.timestamp}]`;
+            timeBtn.title = "Click to seek video";
+            timeBtn.addEventListener("click", () => {
+                if (targetTabId) {
+                    chrome.tabs.sendMessage(targetTabId, { type: "SEEK_VIDEO", seconds: segment.seconds });
+                }
+            });
+
+            const textSpan = document.createElement("span");
+            textSpan.textContent = segment.text;
+
+            div.appendChild(timeBtn);
+            div.appendChild(textSpan);
+            container.appendChild(div);
+        });
     }
 });
 
