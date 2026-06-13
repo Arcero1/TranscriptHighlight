@@ -22,3 +22,4 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
         });
     }
 });
+//# sourceMappingURL=background.js.map
